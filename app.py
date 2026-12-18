@@ -17,8 +17,8 @@ def load_data():
         save_data(d); return d
     with open(DATA_FILE, "r") as f: d = json.load(f)
     d.setdefault("history", [])
-    if d.get("date") != td:
-        if any(d.get("vals", [])): d["history"] = ([{"date": d["date"], "vals": d["vals"]}] + d["history"])[:60]
+    if d.get("date") != td and datetime.now(MM_TZ).hour >= 8:
+    if any(d.get("vals", [])): d["history"] = ([{"date": d["date"], "vals": d["vals"]}] + d["history"])[:60]
         d["date"], d["vals"] = td, ["", "", "", "", "", ""]; save_data(d)
     return d
 
@@ -27,7 +27,10 @@ def save_data(d):
 
 def get_public_state(data):
     if is_thursday(): return {"date": data["date"], "vals": ["Close Day"]*6, "rolling_idx": -1, "closed": True}
-    now = datetime.now(MM_TZ); sec = now.hour * 3600 + now.minute * 60 + now.second
+    now = datetime.now(MM_TZ)
+    sec = now.hour * 3600 + now.minute * 60 + now.second
+    if sec >= 81000 or sec < 28800:
+        return {"date": data["date"], "vals": ["00"]*6, "rolling_idx": -1, "closed": False}
     lock_secs = (39590, 46790, 53990, 61190, 68390, 75590)
     pub_vals, rolling_idx = [], -1
     for i in range(6):
@@ -36,6 +39,7 @@ def get_public_state(data):
             pub_vals.append("")
             if rolling_idx == -1 and (i == 0 or sec >= (lock_secs[i-1] + 1810)): rolling_idx = i
     return {"date": data["date"], "vals": pub_vals, "rolling_idx": rolling_idx, "closed": False}
+
 
 FLAG = """<span style="font-size:24px;filter:drop-shadow(0 0 8px rgba(52,211,153,.5))"></span>"""
 
