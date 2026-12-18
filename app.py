@@ -17,9 +17,10 @@ def load_data():
         save_data(d); return d
     with open(DATA_FILE, "r") as f: d = json.load(f)
     d.setdefault("history", [])
-    if d.get("date") != td and datetime.now(MM_TZ).hour >= 8:
-    if any(d.get("vals", [])): d["history"] = ([{"date": d["date"], "vals": d["vals"]}] + d["history"])[:60]
+        if d.get("date") != td and datetime.now(MM_TZ).hour >= 8:
+        if any(d.get("vals", [])): d["history"] = ([{"date": d["date"], "vals": d["vals"]}] + d["history"])[:60]
         d["date"], d["vals"] = td, ["", "", "", "", "", ""]; save_data(d)
+
     return d
 
 def save_data(d):
