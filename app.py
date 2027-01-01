@@ -1,4 +1,4 @@
-import os, json, time, urllib.parse
+import os, json, time, urllib.parse, urllib.request, threading
 from datetime import datetime, timezone, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
@@ -19,7 +19,7 @@ def load_data():
     d.setdefault("history", [])
     if len(d.get("vals", [])) != 4:
         d["vals"] = ["", "", "", ""]
-    if d.get("date") != td and datetime.now(MM_TZ).hour >= 8:
+    if d.get("date") != td:
         if any(d.get("vals", [])): d["history"] = ([{"date": d["date"], "vals": d["vals"]}] + d["history"])[:60]
         d["date"], d["vals"] = td, ["", "", "", ""]; save_data(d)
     return d
@@ -31,16 +31,22 @@ def get_public_state(data):
     if is_tuesday(): return {"date": data["date"], "vals": ["Close Day"]*4, "rolling_idx": -1, "closed": True}
     now = datetime.now(MM_TZ)
     sec = now.hour * 3600 + now.minute * 60 + now.second
-    if sec >= 81000 or sec < 28800:
-        return {"date": data["date"], "vals": ["00"]*4, "rolling_idx": -1, "closed": False}
     lock_secs = (35990, 50390, 64790, 79190)
     pub_vals, rolling_idx = [], -1
     for i in range(4):
         if sec >= lock_secs[i] and data["vals"][i]: pub_vals.append(data["vals"][i])
         else:
             pub_vals.append("")
-            if rolling_idx == -1 and (i == 0 or sec >= (lock_secs[i-1] + 1810)): rolling_idx = i
+            if rolling_idx == -1: rolling_idx = i
     return {"date": data["date"], "vals": pub_vals, "rolling_idx": rolling_idx, "closed": False}
+
+def keep_alive():
+    port = os.environ.get("PORT", "10000")
+    url = os.environ.get("RENDER_EXTERNAL_URL", f"http://127.0.0.1:{port}")
+    while True:
+        time.sleep(600)
+        try: urllib.request.urlopen(url, timeout=10)
+        except Exception: pass
 
 FLAG = """<span style="font-size:24px;filter:drop-shadow(0 0 8px rgba(255,255,255,.5))"></span>"""
 
@@ -108,4 +114,5 @@ class WebHandler(BaseHTTPRequestHandler):
         self.html(f"<html><head><title>TG7</title>{CSS}</head><body oncontextmenu='return false' onselectstart='return false' ondragstart='return false'><div class='wrap'><div class='top'><div class='brand'>{FLAG}<h1>TG7</h1></div><div class='top-btns'><a href='/history' class='btn-h'> History</a><button class='btn-h' id='sbtn' onclick='shareApp()'>📤 Share</button></div></div><div class='big' id='big'>00</div><div class='upd'>🕒 Updated = <span id='clk'></span> <span id='ind' class='dot-r'></span></div><div class='grid'>{slots}</div><div class='note'> အင်္ဂါနေ့ (TUESDAY) တိုင်းပိတ်ပါသည်</div></div><script>document.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('copy',e=>e.preventDefault());function shareApp(){{let u=window.location.href;if(navigator.share)navigator.share({{title:'TG7',url:u}}).catch(()=>{{}});else if(navigator.clipboard){{navigator.clipboard.writeText(u);let b=document.getElementById('sbtn');b.innerText='✅ ';setTimeout(()=>b.innerText='📤 Share',1500);}}}}let st={json.dumps(pub)},step=0;function updTime(){{let n=new Date(),mm=new Date(n.getTime()+(n.getTimezoneOffset()*60000)+(3600000*6.5));let y=mm.getFullYear(),m=String(mm.getMonth()+1).padStart(2,'0'),d=String(mm.getDate()).padStart(2,'0'),hr=mm.getHours(),mn=String(mm.getMinutes()).padStart(2,'0'),sc=String(mm.getSeconds()).padStart(2,'0'),ap=hr>=12?'pm':'am',h12=hr%12||12;document.getElementById('clk').innerText=`${{y}}/${{m}}/${{d}} ${{h12}}:${{mn}}:${{sc}} ${{ap}}`;}}function tick(){{updTime();let big=document.getElementById('big'),ind=document.getElementById('ind');if(st.closed){{big.innerText='Close Day';big.className='big big-cls';ind.className='dot-r';ind.innerText='';for(let i=0;i<4;i++){{let el=document.getElementById('s'+i);el.innerText='Close Day';el.className='sv sv-cls';}}setTimeout(tick,2000);return;}}big.className='big';let r=String(Math.floor(Math.random()*100)).padStart(2,'0'),lf=-1;for(let i=0;i<4;i++){{if(st.vals[i])lf=i;let el=document.getElementById('s'+i);el.className='sv';el.innerText=st.vals[i]?st.vals[i]:(i===st.rolling_idx?r:'—');}}let isFixed=(st.rolling_idx===-1&&lf!==-1);let cur=st.rolling_idx!==-1?r:(lf!==-1?st.vals[lf]:'00');big.innerText=cur;if(isFixed){{ind.className='chk-g';ind.innerText='✓';}}else{{ind.className='dot-r';ind.innerText='';}}step^=1;setTimeout(tick,step?2000:3000);}}tick();setInterval(()=>{{fetch('/api').then(r=>r.json()).then(d=>{{st=d;}}).catch(()=>{{}});}},1500);</script></body></html>")
 
 if __name__ == "__main__":
+    threading.Thread(target=keep_alive, daemon=True).start()
     HTTPServer(("0.0.0.0", int(os.environ.get("PORT", 10000))), WebHandler).serve_forever()
